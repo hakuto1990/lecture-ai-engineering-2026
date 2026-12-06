@@ -22,7 +22,7 @@ resource "aws_iam_role" "chat_lambda" {
   assume_role_policy = data.aws_iam_policy_document.lambda_assume_role.json
 }
 
-# CloudWatch Logs へログを書き込む権限（AWS 管理ポリシー）
+# CloudWatch Logs へログを書き込む権限
 resource "aws_iam_role_policy_attachment" "chat_lambda_basic" {
   role       = aws_iam_role.chat_lambda.name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
@@ -38,7 +38,7 @@ data "aws_iam_policy_document" "chat_lambda_bedrock" {
     resources = ["*"]
   }
 
-  # 共有の Bedrock のロールを引き受ける権限（第 7 回の授業のための一時的な仕組み）
+  # 共有の Bedrock のロールを引き受ける権限
   dynamic "statement" {
     for_each = var.shared_bedrock_role_arn == "" ? [] : [var.shared_bedrock_role_arn]
     content {
@@ -54,8 +54,29 @@ resource "aws_iam_role_policy" "chat_lambda_bedrock" {
   policy = data.aws_iam_policy_document.chat_lambda_bedrock.json
 }
 
-# ロググループを Terraform で管理し、保持期間を設定する。
-# （Lambda 任せで自動作成させると、terraform destroy 後もログが残る）
+# Gemini APIキーの参照
+data "aws_secretsmanager_secret" "gemini_api_key" {
+  name = "simplechat/gemini-api-key"
+}
+
+# LambdaからGemini APIキーを取得する権限
+resource "aws_iam_role_policy" "chat_lambda_gemini" {
+  name = "gemini-secret-read"
+  role = aws_iam_role.chat_lambda.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = "secretsmanager:GetSecretValue"
+        Resource = data.aws_secretsmanager_secret.gemini_api_key.arn
+      }
+    ]
+  })
+}
+
+# ロググループを Terraform で管理し、保持期間を設定する
 resource "aws_cloudwatch_log_group" "chat_lambda" {
   name              = "/aws/lambda/${local.chat_function_name}"
   retention_in_days = var.log_retention_days
@@ -69,6 +90,7 @@ data "archive_file" "chat_lambda" {
   excludes    = ["__pycache__"]
 }
 
+# Lambdaの実行環境
 resource "aws_lambda_function" "chat" {
   function_name = local.chat_function_name
   role          = aws_iam_role.chat_lambda.arn
@@ -83,14 +105,16 @@ resource "aws_lambda_function" "chat" {
 
   environment {
     variables = {
-      MODEL_ID                = var.model_id
-      SHARED_BEDROCK_ROLE_ARN = var.shared_bedrock_role_arn
+      MODEL_ID                  = var.model_id
+      SHARED_BEDROCK_ROLE_ARN   = var.shared_bedrock_role_arn
+      GEMINI_API_KEY_SECRET_ARN = data.aws_secretsmanager_secret.gemini_api_key.arn
     }
   }
 
   depends_on = [
     aws_iam_role_policy_attachment.chat_lambda_basic,
     aws_iam_role_policy.chat_lambda_bedrock,
+    aws_iam_role_policy.chat_lambda_gemini,
     aws_cloudwatch_log_group.chat_lambda,
   ]
 }

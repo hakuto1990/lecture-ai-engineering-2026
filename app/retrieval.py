@@ -154,12 +154,14 @@ def search(query: str) -> list[dict]:
             neighbors = db.execute("""
                 SELECT page_id, document_id, lecture,
                        document_title, section, title,
-                       page, content
+                       page, content,
+                       vec_distance_cosine(embedding, ?) AS distance
                 FROM chunks
                 WHERE document_id = ?
                   AND page BETWEEN ? AND ?
                 ORDER BY page
             """, (
+                sqlite_vec.serialize_float32(vector),
                 document_id,
                 page_number - 1,
                 page_number + 1

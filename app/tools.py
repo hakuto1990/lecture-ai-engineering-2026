@@ -5,6 +5,8 @@
 """
 
 import json
+from datetime import datetime, timezone
+from uuid import uuid4
 from functools import cache
 from pathlib import Path
 
@@ -153,3 +155,28 @@ def make_quiz(lecture: int) -> str:
         "各問題には正解と簡単な解説を付けてください。\n\n"
         f"{summary}"
     )
+
+
+def save_learning_log(title: str, content: str) -> str:
+    """学習内容の保存を頼まれたとき、学習記録をファイルに保存する。
+
+    title は記録の題名、content は保存する学習内容。
+    このツールは、利用者の承認を得てから実行する。
+    """
+    log_dir = Path(__file__).resolve().parent.parent / "learning_log"
+    log_dir.mkdir(parents=True, exist_ok=True)
+
+    now = datetime.now(timezone.utc)
+    filename = f"{now:%Y%m%dT%H%M%S}_{uuid4().hex}.json"
+    path = log_dir / filename
+
+    record = {
+        "title": title,
+        "content": content,
+        "created_at": now.isoformat(),
+    }
+
+    with path.open("x", encoding="utf-8") as f:
+        json.dump(record, f, ensure_ascii=False, indent=2)
+
+    return f"学習記録を保存しました: {path}"
